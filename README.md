@@ -1,5 +1,9 @@
 # RustDesk Server Program
 
+> **This is the SecretNest fork.** It is unofficial and not affiliated with RustDesk. It differs from upstream in one behavior: `hbbs` offers the secure TCP key exchange, so RustDesk clients that are logged in to an API server (for example [RustDesk-API-Server](https://github.com/SecretNest/RustDesk-API-Server)) can connect. With upstream `hbbs` those clients fail with `Failed to secure tcp: deadline has elapsed`. The change comes from upstream pull request [#706](https://github.com/rustdesk/rustdesk-server/pull/706). Everything else follows upstream.
+>
+> Images, `hbbs` and `hbbr` only, for amd64 and arm64: `ghcr.io/secretnest/rustdesk-server`. The same image is published to Alibaba Cloud Container Registry for users in mainland China. Use it in place of `rustdesk/rustdesk-server` and keep your existing `id_ed25519` key pair. The rest of this README is upstream's.
+
 [![build](https://github.com/rustdesk/rustdesk-server/actions/workflows/build.yaml/badge.svg)](https://github.com/rustdesk/rustdesk-server/actions/workflows/build.yaml)
 
 [**Download**](https://github.com/rustdesk/rustdesk-server/releases)

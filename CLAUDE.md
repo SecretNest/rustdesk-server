@@ -13,7 +13,7 @@ A RustDesk client that has both a server key and an API access token waits for `
 | `src/rendezvous_server.rs`, `src/peer.rs` | The key exchange, merged from upstream pull request #706 (https://github.com/rustdesk/rustdesk-server/pull/706), with its tests. |
 | `.github/workflows/build.yaml` | Edited down to the Linux binary build. The Windows, release, Docker Hub, and deb jobs are removed because their secrets do not exist here. |
 | `.github/workflows/docker-publish.yml` | New. Publishes this fork's image to GHCR and Alibaba Cloud Container Registry. |
-| `docker-secretnest/Dockerfile` | New. Image with `hbbs` and `hbbr` only. |
+| `docker-secretnest/Dockerfile`, `.dockerignore` | New. Builds `hbbs` and `hbbr` from source into a Debian image. |
 | `scripts/check-key-exchange.py` | New. Black-box check of a running `hbbs`. |
 | `README.md` | A notice at the top. The rest is upstream's. |
 | `CLAUDE.md` | This file. |
@@ -54,10 +54,11 @@ The script must print four lines and exit 0. It does not cover the encrypted pat
 
 ## Publishing images
 
-Run the `Build and publish Docker image` workflow by hand on the branch to publish (`gh workflow run docker-publish.yml -f version=<version>`). The version is upstream's version from `Cargo.toml` plus a fork revision, for example `1.1.17-1`; raise the revision for a second build of the same upstream version. The workflow runs the tests, builds static amd64 and arm64 binaries with `cross`, and pushes `ghcr.io/secretnest/rustdesk-server` and the same path on the registry named by the `ACR_REGISTRY` secret. The three `ACR_*` secrets are organization secrets shared with SecretNest/RustDesk-API-Server.
+Run the `Build and publish Docker image` workflow by hand on the branch to publish (`gh workflow run docker-publish.yml -f version=<version>`). The version is upstream's version from `Cargo.toml` plus a fork revision, for example `1.1.17-1`; raise the revision for a second build of the same upstream version. The workflow runs the tests, builds `docker-secretnest/Dockerfile` natively on an amd64 and an arm64 runner, pushes `<version>-amd64` and `<version>-arm64`, and joins them under `<version>` (and `latest`) on `ghcr.io/secretnest/rustdesk-server` and on the same path of the registry named by the `ACR_REGISTRY` secret. The three `ACR_*` secrets are organization secrets shared with SecretNest/RustDesk-API-Server.
 
 ## Notes
 
+- Upstream's `cross` build for musl targets (the job left in `build.yaml`) fails on 1.1.17: `hbb_common` needs OpenSSL, which the `cross` images do not have. That is why the image is built natively and links to the system OpenSSL. If upstream fixes its static build, the image can go back to an empty base.
 - License is AGPL-3.0, as upstream. Keep it, keep the copyright notices, and keep the source public.
 - Do not describe the fork as official. Do not copy code from RustDesk Server Pro.
 - Documentation in this repository is written in English.

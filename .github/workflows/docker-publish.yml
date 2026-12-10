@@ -1,0 +1,122 @@
+name: Build and publish Docker image
+
+# Publishes the SecretNest fork's image to GHCR and to Alibaba Cloud Container Registry.
+# Manual trigger only. Run it on the branch or tag to publish.
+# Actions are pinned to commit SHAs; the comment after each names the release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version tag to publish: upstream's version plus a fork revision, for example 1.1.17-1."
+        required: true
+      move_latest:
+        description: "Also move the `latest` tag to this build. Leave off when republishing an older version."
+        type: boolean
+        default: true
+
+# Two dispatches must not race on the `latest` tag.
+concurrency:
+  group: docker-publish
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  IMAGE: ghcr.io/secretnest/rustdesk-server
+  # ACR_REGISTRY is the Alibaba Cloud registry host (org secret); the repository path is fixed.
+  ACR_IMAGE: ${{ secrets.ACR_REGISTRY }}/secretnest/rustdesk-server
+  CROSS_VERSION: "0.2.5"
+
+jobs:
+  # Nothing is pushed unless the code being published passes its tests.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+      - name: Test
+        run: cargo test --release
+
+  build-and-push:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+
+      - name: Check version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          v="$INPUT_VERSION"
+          if ! printf '%s' "$v" | grep -Eq '^[0-9]+(\.[0-9]+)*(-[0-9]+)?$'; then
+            echo "::error::Version '$v' is not a dotted numeric version with an optional -N revision."
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Install cross
+        run: cargo install cross --locked --version "$CROSS_VERSION"
+
+      # Static musl binaries, built the way upstream builds its release binaries.
+      - name: Build binaries (amd64 + arm64)
+        run: |
+          set -euo pipefail
+          build() {
+            cross build --release --all-features --target "$1"
+            mkdir -p "docker-secretnest/$2"
+            cp "target/$1/release/hbbs" "target/$1/release/hbbr" "docker-secretnest/$2/"
+            chmod a+x "docker-secretnest/$2/hbbs" "docker-secretnest/$2/hbbr"
+          }
+          build x86_64-unknown-linux-musl amd64
+          build aarch64-unknown-linux-musl arm64
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to ACR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ${{ secrets.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: Compute tags
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: |
+            ${{ env.IMAGE }}
+            ${{ env.ACR_IMAGE }}
+          tags: |
+            type=raw,value=${{ steps.version.outputs.version }}
+            type=raw,value=latest,enable=${{ inputs.move_latest }}
+
+      # The image only copies files, so no emulation is needed for arm64.
+      - name: Build and push (amd64 + arm64)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: docker-secretnest
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Attestation manifests are rejected by ACR ("unknown manifest class"), so both stay off.
+          provenance: false
+          sbom: false
